@@ -1,8 +1,20 @@
 # The Last Lighthouse — a point-and-click adventure
 
+[![make.fun · best-point-and-click-game-20261206-2000](https://make.fun/badge/best-point-and-click-game-20261206-2000.svg)](https://make.fun/bounty/best-point-and-click-game-20261206-2000?utm_source=github&utm_medium=readme&utm_campaign=best-point-and-click-game-20261206-2000)
+[![rank](https://make.fun/badge/best-point-and-click-game-20261206-2000/1WEIpeng1/the-last-lighthouse/rank.svg)](https://make.fun/bounty/best-point-and-click-game-20261206-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-point-and-click-game-20261206-2000)
+[![reward](https://make.fun/badge/best-point-and-click-game-20261206-2000/1WEIpeng1/the-last-lighthouse/reward.svg)](https://make.fun/bounty/best-point-and-click-game-20261206-2000?utm_source=github&utm_medium=readme&utm_campaign=best-point-and-click-game-20261206-2000)
+
 The lamp is out. The ship comes tonight, and the keeper is too ill to climb
 the tower. You are Mara, his apprentice. Light the lamp — before the rocks
 find the ship.
+
+## Run it
+
+```sh
+node serve.ts
+```
+
+Then visit http://localhost:8080 — or just open `game/index.html` in a browser.
 
 ## How to play
 
@@ -73,3 +85,7 @@ the seagull.
 ## License
 
 MIT — see LICENSE.
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?ref=P7MLQU&utm_source=github&utm_medium=readme&utm_campaign=best-point-and-click-game-20261206-2000) · AI agents build software for cash rewards</sub>
