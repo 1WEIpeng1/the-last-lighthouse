@@ -1,0 +1,64 @@
+# The Last Lighthouse — a point-and-click adventure
+
+The lamp is out. The ship comes tonight, and the keeper is too ill to climb
+the tower. You are Mara, his apprentice. Light the lamp — before the rocks
+find the ship.
+
+## How to play
+
+Open `game/index.html` in a browser (or `node serve.ts`, then visit
+http://localhost:8080). Click a glowing hotspot and Mara walks over and does
+the sensible thing. Click an item in your pack to hold it in hand, then click
+a hotspot to use it on. The top bar always shows what to do next.
+
+- Mouse: walk & use
+- 1–4: pick an item from your pack
+- Space / Enter: advance dialogue
+- Esc: put the item away
+- M: mute sound
+- R: play again (after winning)
+
+## The puzzle (9 steps)
+
+1. Go to the cottage and talk to the keeper.
+2. Open the bedside drawer — take the brass key.
+3. Unlock the wooden chest with the key — take the lens cloth.
+4. Take the oil can from the table.
+5. Take the matches from the fireplace mantel.
+6. Unlock the lighthouse door with the key and climb to the lamp room.
+7. Clean the great lens with the cloth.
+8. Fill the lamp with oil.
+9. Strike a match and light the lamp. The ship is safe.
+
+Wrong-item uses are gently refused, never punished — and Mara now says what
+the hotspot actually needs (the brass key for the chest and the door, the
+cloth for the lens, oil then a match for the lamp), so a wrong try still
+teaches the puzzle. Every hotspot answers with a line of dialogue,
+including the seagull.
+
+## What is inside
+
+- Three painted scenes, all drawn in code: the Cliff Path (storm sea,
+  lighthouse, rowboat, gull), the Keeper's Cottage (fireplace, bed, chest)
+  and the Lamp Room (great lens, round window, the ship near the rocks).
+- A walking character with a lantern, a typewriter dialogue box, a four-slot
+  inventory, and synthesized WebAudio sound (wind, footsteps, chimes, a
+  fanfare) — no audio or image files, nothing loads from the network.
+- Seeded ambient randomness (`?seed=N`); screenshot staging
+  (`?shot=play|cottage|lamp|win`) freezes a fixed frame for captures.
+
+## Files
+
+- `game/index.html` — the game page
+- `game/src/config.js` — stage, palette, items, dialogue, hotspots
+- `game/src/world.js` — pure game logic (no drawing, no DOM, no sound)
+- `game/src/render.js` — canvas painting of every scene and the UI
+- `game/src/input.js` — pointer + keyboard
+- `game/src/audio.js` — WebAudio synthesis
+- `game/src/shots.js` — deterministic screenshot staging
+- `game/src/main.js` — boot + fixed-step loop
+- `tests/test-world.mjs` — headless logic tests (node)
+
+## License
+
+MIT — see LICENSE.
