@@ -1,178 +1,213 @@
-// Headless logic tests for The Last Lighthouse (world.js).
-// Drives the pure game logic with no DOM, canvas or sound: walks Mara
-// through the whole 9-step puzzle chain and checks the wrong-use refusals.
-// Run: node tests/test-world.mjs
-import assert from 'node:assert/strict';
-import { HOTSPOTS } from '../game/src/config.js';
+// The Last Lighthouse — headless logic tests (node, no browser).
+// Covers the full 9-step puzzle chain, wrong-item refusals, restart,
+// hotspot lookup and the objective ladder.
+
 import {
   advanceDialogue,
-  clickAt,
+  clickHotspot,
+  clickPackSlot,
   createWorld,
-  hasItem,
   hotspotAt,
-  objective,
+  isIdle,
+  objectiveIndex,
+  packSlotAt,
   restart,
+  snapshot,
   startGame,
-  step,
+  update,
 } from '../game/src/world.js';
+import { HOTSPOTS } from '../game/src/config.js';
 
-function flushDialogue(world) {
+let passed = 0;
+let failed = 0;
+
+function check(name, cond, extra = '') {
+  if (cond) {
+    passed++;
+    console.log(`  ok  ${name}`);
+  } else {
+    failed++;
+    console.log(`FAIL  ${name} ${extra}`);
+  }
+}
+
+// Step the world until Mara stops walking (or give up after 8s of game time).
+function settle(world) {
+  for (let i = 0; i < 160; i++) {
+    update(world, 0.05);
+    if (isIdle(world)) return true;
+  }
+  return false;
+}
+
+// Clear any open dialogue line completely (complete the typing, dismiss).
+function clearDialogue(world) {
   let guard = 0;
-  while ((world.dialogueShown || world.dialogue.length > 0) && guard < 100) {
-    advanceDialogue(world);
-    guard += 1;
-  }
-  assert.equal(world.dialogueShown, null);
-  assert.equal(world.dialogue.length, 0);
+  while (world.dialogue && guard++ < 4) advanceDialogue(world);
 }
 
-function runSteps(world, max = 600) {
-  let n = 0;
-  while (world.mara.walking && n < max) {
-    step(world, 1 / 60);
-    n += 1;
-  }
-  assert.ok(n < max, 'Mara never arrived');
-  assert.equal(world.mara.walking, false);
+// Click a hotspot by id, clearing stale dialogue first, then wait for Mara.
+function doHotspot(world, id) {
+  clearDialogue(world);
+  const res = clickHotspot(world, id);
+  if (res.type === 'walking') settle(world);
+  return res;
 }
 
-function clickHotspot(world, id) {
-  flushDialogue(world);
-  const h = HOTSPOTS.find((x) => x.id === id && x.scene === world.scene);
-  assert.ok(h, `hotspot ${id} not in scene ${world.scene}`);
-  const s = h.shape;
-  const cx = s.kind === 'rect' ? s.x + s.w / 2 : s.x;
-  const cy = s.kind === 'rect' ? s.y + s.h / 2 : s.y;
-  clickAt(world, cx, cy);
-  runSteps(world);
-  flushDialogue(world);
+// Hold the inventory item at `slot` (0-based). Idempotent: if it is
+// already in hand, leave it there instead of toggling it away.
+function hold(world, slot) {
+  clearDialogue(world);
+  const item = world.inventory[slot];
+  if (world.held !== item) clickPackSlot(world, slot);
+  return world.held;
 }
 
-function clickGround(world, x, y) {
-  flushDialogue(world);
-  clickAt(world, x, y);
-  runSteps(world);
+function centerOf(rect) {
+  return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
 }
 
-// --- boot -----------------------------------------------------------------
-const world = createWorld(7);
-assert.equal(world.started, false);
-assert.equal(world.scene, 'cliff');
-assert.equal(objective(world), 'The lamp is out. Ask the keeper in the cottage what you need.');
-startGame(world);
-assert.equal(world.started, true);
-flushDialogue(world);
+console.log('== full 9-step chain ==');
+{
+  const w = createWorld(7);
+  startGame(w);
+  check('starts in cliff, intro line shown', w.scene === 'cliff' && w.dialogue?.speaker === 'Mara');
 
-// walking to open ground does nothing but walk
-clickGround(world, 700, 500);
-assert.ok(Math.abs(world.mara.x - 700) < 1);
-assert.equal(world.pending, null);
+  doHotspot(w, 'cottage');
+  check('enters the cottage', w.scene === 'cottage', JSON.stringify(snapshot(w)));
 
-// the locked door refuses without the key
-clickHotspot(world, 'door');
-assert.equal(world.flags.doorUnlocked, false);
-assert.equal(world.scene, 'cliff');
+  doHotspot(w, 'keeper');
+  check('talked to the keeper', w.talked === true);
+  check('objective is now the drawer', objectiveIndex(w) === 1);
 
-// the gull talks back (two lines)
-clickHotspot(world, 'gull');
+  doHotspot(w, 'drawer');
+  check('brass key in pack', w.inventory.includes('key') && w.keyTaken);
 
-// to the cottage
-clickHotspot(world, 'toCottage');
-assert.equal(world.scene, 'cottage');
-assert.equal(world.mara.x, 640);
+  hold(w, 0);
+  check('key held in hand', w.held === 'key');
+  doHotspot(w, 'chest');
+  check('chest opened, cloth in pack', w.chestOpen && w.inventory.includes('cloth'));
 
-// talk to the keeper
-clickHotspot(world, 'keeper');
-assert.equal(world.flags.talkedKeeper, true);
-assert.equal(objective(world), 'Find the brass key — the keeper said: the bedside drawer.');
+  doHotspot(w, 'table');
+  check('oil in pack', w.inventory.includes('oil'));
+  doHotspot(w, 'fireplace');
+  check('matches in pack', w.inventory.includes('matches'));
+  check('pack is full at 4 items', w.inventory.length === 4);
 
-// drawer -> key
-clickHotspot(world, 'drawer');
-assert.ok(hasItem(world, 'key'));
-assert.equal(world.flags.drawerOpen, true);
-assert.equal(objective(world), 'The chest needs the brass key. Inside: the lens cloth.');
+  hold(w, 0);
+  doHotspot(w, 'door');
+  check('tower door unlocked', w.doorUnlocked === true);
+  check('key stays in pack after unlocking', w.inventory.includes('key'));
 
-// chest without the key in hand -> locked
-clickHotspot(world, 'chest');
-assert.equal(world.flags.chestOpen, false);
-assert.ok(!hasItem(world, 'cloth'));
+  doHotspot(w, 'door');
+  check('climbed to the lamp room', w.scene === 'lamp');
 
-// wrong item on the chest -> refused, no state change
-world.selected = 'key';
-clickHotspot(world, 'chest');
-assert.equal(world.flags.chestOpen, true);
-assert.ok(hasItem(world, 'cloth'));
-assert.equal(world.selected, null, 'using the key consumes the selection');
+  hold(w, 1);
+  check('cloth held', w.held === 'cloth');
+  doHotspot(w, 'lens');
+  check('lens is clean', w.lensClean === true);
 
-// table -> oil, fireplace -> matches
-clickHotspot(world, 'table');
-assert.ok(hasItem(world, 'oil'));
-clickHotspot(world, 'fireplace');
-assert.ok(hasItem(world, 'matches'));
-assert.deepEqual(world.inventory, ['key', 'cloth', 'oil', 'matches']);
+  hold(w, 2);
+  check('oil held', w.held === 'oil');
+  doHotspot(w, 'lamp');
+  check('lamp fuelled', w.lampFueled === true);
 
-// back outside, unlock the tower door
-clickHotspot(world, 'toCliff');
-assert.equal(world.scene, 'cliff');
-world.selected = 'key';
-clickHotspot(world, 'door');
-assert.equal(world.flags.doorUnlocked, true);
-clickHotspot(world, 'door');
-assert.equal(world.scene, 'lamp');
-assert.equal(world.mara.x, 640);
+  hold(w, 3);
+  check('matches held', w.held === 'matches');
+  doHotspot(w, 'lamp');
+  check('lamp lit — won', w.lampLit === true && w.won === true);
+  check('objective is the win line', objectiveIndex(w) === 10);
+  check('win line mentions the ship', (w.dialogue?.text ?? '').includes('ship'));
+}
 
-// lamp before the lens is clean -> refused (even with oil in hand)
-world.selected = 'oil';
-clickHotspot(world, 'lamp');
-assert.equal(world.flags.lampFilled, false);
+console.log('== wrong-item refusals teach the puzzle ==');
+{
+  const w = createWorld(7);
+  startGame(w);
+  doHotspot(w, 'cottage');
+  // Drawer before talking to the keeper: Mara walks over, then refuses —
+  // the key stays put.
+  doHotspot(w, 'drawer');
+  check('drawer before talking gives no key', w.keyTaken === false);
+  check('drawer refusal points at the keeper', (w.dialogue?.text ?? '').includes('keeper'));
 
-// wrong item on the lens -> refused, lens stays dirty
-world.selected = 'matches';
-clickHotspot(world, 'lens');
-assert.equal(world.flags.lensClean, false);
+  doHotspot(w, 'keeper');
+  doHotspot(w, 'drawer');
 
-// clean the lens with the cloth
-world.selected = 'cloth';
-clickHotspot(world, 'lens');
-assert.equal(world.flags.lensClean, true);
-assert.equal(objective(world), 'Fill the lamp with oil.');
+  // Door with the oil can in hand: wrong item, and it names the brass key.
+  doHotspot(w, 'table');
+  doHotspot(w, 'fireplace');
+  hold(w, 1); // oil
+  const r1 = doHotspot(w, 'door');
+  check('oil on the tower door is refused', r1.type === 'refused' && r1.needs === 'key');
+  check('refusal names the brass key', (w.dialogue?.text ?? '').includes('brass key'));
+  check('door still locked after refusal', w.doorUnlocked === false);
 
-// fill the lamp (oil is consumed)
-world.selected = 'oil';
-clickHotspot(world, 'lamp');
-assert.equal(world.flags.lampFilled, true);
-assert.ok(!hasItem(world, 'oil'));
-assert.equal(objective(world), 'Strike a match — light the lamp!');
+  // Chest with the matches in hand: also refused, key still needed.
+  hold(w, 2); // matches
+  const r1b = doHotspot(w, 'chest');
+  check('matches on the chest are refused', r1b.type === 'refused' && r1b.needs === 'key');
+  check('chest still shut after refusal', w.chestOpen === false);
 
-// light it
-world.selected = 'matches';
-clickHotspot(world, 'lamp');
-assert.equal(world.flags.lampLit, true);
-assert.equal(world.flags.won, true);
-assert.ok(!hasItem(world, 'matches'));
-assert.deepEqual(world.inventory, ['key', 'cloth']);
-assert.equal(objective(world), 'The light is lit. The ship is safe.');
+  // Unlock, climb, then lamp with a match before any oil: refused, names oil.
+  hold(w, 0); // key
+  doHotspot(w, 'door');
+  check('door unlocked with the key', w.doorUnlocked === true);
+  doHotspot(w, 'door');
+  check('climbed to the lamp room', w.scene === 'lamp');
+  hold(w, 2); // matches
+  const r2 = doHotspot(w, 'lamp');
+  check('match on a dry lamp is refused', r2.type === 'refused' && r2.needs === 'oil');
+  check('refusal names the oil', (w.dialogue?.text ?? '').includes('oil'));
+  check('nothing fuelled by the refused match', w.lampFueled === false);
 
-// the win lines played; the lamp answers when clicked again
-clickHotspot(world, 'lamp');
-assert.equal(world.flags.won, true);
+  // Lamp empty-handed: Mara says it needs oil.
+  clickPackSlot(w, 2); // put the matches away
+  const r3 = doHotspot(w, 'lamp');
+  check('dry lamp empty-handed says it needs oil', r3.type === 'needs' && r3.needs === 'oil');
+}
 
-// stairs lead back outside
-clickHotspot(world, 'stairs');
-assert.equal(world.scene, 'cliff');
+console.log('== hotspot lookup + pack slots ==');
+{
+  const w = createWorld(7);
+  startGame(w);
+  const cottage = HOTSPOTS.cliff.find((h) => h.id === 'cottage');
+  const c = centerOf(cottage.rect);
+  check('hotspotAt finds the cottage', hotspotAt(w, c.x, c.y) === 'cottage');
+  check('hotspotAt misses empty sky', hotspotAt(w, 400, 100) === null);
+  check('packSlotAt finds slot 0', packSlotAt(w, 98, 454) === 0);
+  check('packSlotAt misses the hint text', packSlotAt(w, 500, 454) === -1);
+  check('empty slot holds nothing', clickPackSlot(w, 0) === null);
+}
 
-// restart resets everything and replays the intro
-restart(world);
-assert.equal(world.started, true);
-assert.equal(world.scene, 'cliff');
-assert.equal(world.inventory.length, 0);
-assert.equal(world.flags.won, false);
-assert.equal(world.flags.doorUnlocked, false);
-flushDialogue(world);
+console.log('== restart ==');
+{
+  const w = createWorld(7);
+  startGame(w);
+  doHotspot(w, 'cottage');
+  doHotspot(w, 'keeper');
+  doHotspot(w, 'drawer');
+  check('key picked up before restart', w.inventory.includes('key'));
+  restart(w);
+  const s = snapshot(w);
+  check(
+    'restart clears flags, pack and scene',
+    s.scene === 'cliff' && s.inventory.length === 0 && !s.talked && !s.keyTaken && !s.won,
+    JSON.stringify(s),
+  );
+  check('restart shows the intro again', s.dialogue?.includes('lamp is out') ?? false);
+}
 
-// hotspot lookup is scene-aware
-const w2 = createWorld(7);
-assert.ok(hotspotAt(w2, 960, 400), 'door hotspot found on the cliff');
-assert.equal(hotspotAt(w2, 640, 250), null, 'no lamp-room hotspot on the cliff');
+console.log('== dialogue typing ==');
+{
+  const w = createWorld(7);
+  startGame(w);
+  check('intro starts typing, not finished', w.dialogue.shown < w.dialogue.text.length);
+  update(w, 5);
+  check('typing finishes over time', w.dialogue.shown === w.dialogue.text.length);
+  advanceDialogue(w);
+  check('advance dismisses a finished line', w.dialogue === null);
+}
 
-console.log('test-world: all checks passed (full puzzle chain + refusals + restart)');
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

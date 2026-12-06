@@ -1,18 +1,37 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="The Last Lighthouse — a point-and-click adventure. Mara, the keeper's apprentice, must light the lamp before the ship finds the rocks.">
 <title>The Last Lighthouse — a point-and-click adventure</title>
 <style>
-  html, body { margin: 0; padding: 0; height: 100%; background: #14101c; overflow: hidden; }
-  canvas { display: block; touch-action: manipulation; cursor: default; }
-  noscript { color: #f4ead2; font: 16px sans-serif; padding: 2em; display: block; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #17121e;
+    height: 100%;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+  }
+  /* The game paints at a fixed 853×480 and scales to fit the window,
+     keeping its shape; the input layer maps clicks back to game pixels. */
+  #game {
+    width: min(100vw, calc(100vh * 853 / 480));
+    height: min(100vh, calc(100vw * 480 / 853));
+    display: block;
+    image-rendering: auto;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
 </style>
 </head>
 <body>
-<canvas id="game"></canvas>
-<noscript>This game needs JavaScript to play.</noscript>
+<canvas id="game" width="853" height="480"></canvas>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

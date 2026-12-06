@@ -1,3 +1,17 @@
+// The Last Lighthouse — a point-and-click adventure, built in the session
+// that opened this competition (2026-12-07 04:00 CST).
+//
+// Mara, the lighthouse keeper's apprentice, must light the lamp before the
+// ship hits the rocks: talk to the keeper, find the brass key, open the
+// chest for the lens cloth, gather oil and matches, climb the tower, clean
+// the great lens, fuel the lamp and strike the match. Three scenes painted
+// entirely in canvas code (Cliff Path, Keeper's Cottage, Lamp Room), a
+// typewriter dialogue box, a four-slot pack, and synthesized WebAudio
+// sound — no images, no audio files, no network requests at all.
+//
+// The game itself lives in game/ (plain static files); this file only
+// hands it in, exactly as the kit intends.
+//
 // A working best-game-01 entry (Node 22, standard library only): the game is this directory's
 // game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
 // modules, no library and no network request), and the program hands it in. It copies game/ and

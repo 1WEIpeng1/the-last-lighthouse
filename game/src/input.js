@@ -1,98 +1,80 @@
-// The Last Lighthouse — input: pointer + keyboard. Converts canvas pixels
-// to virtual stage coordinates, tracks hover (for hotspot labels and the
-// pointer cursor), and routes clicks to inventory / dialogue / world.
-import { hotspotAt, advanceDialogue, clickAt, restart, startGame } from './world.js';
-import { inventoryRect, slotRects, toVirtual } from './render.js';
+// The Last Lighthouse — pointer + keyboard. The canvas is scaled to fit
+// its box, so every pointer event is mapped back into virtual 853×480
+// pixels before the world ever sees it.
 
-function inside(r, x, y) {
-  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+import { DIALOGUE, PACK, VIEW_H, VIEW_W } from './config.js';
+import {
+  advanceDialogue,
+  clickHotspot,
+  clickPackSlot,
+  hotspotAt,
+  packSlotAt,
+  startGame,
+} from './world.js';
+
+export function toVirtual(canvas, clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((clientX - rect.left) / rect.width) * VIEW_W,
+    y: ((clientY - rect.top) / rect.height) * VIEW_H,
+  };
 }
 
-export function createInput(canvas, world, view, audio) {
-  const pos = (event) => {
-    const rect = canvas.getBoundingClientRect();
-    const px = (event.clientX - rect.left) * (canvas.width / rect.width);
-    const py = (event.clientY - rect.top) * (canvas.height / rect.height);
-    return toVirtual(view, px, py);
+// Where a virtual point lands on screen (for tests driving real clicks).
+export function toScreen(canvas, vx, vy) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: rect.left + (vx / VIEW_W) * rect.width,
+    y: rect.top + (vy / VIEW_H) * rect.height,
   };
+}
 
-  const updateHover = (event) => {
-    const v = pos(event);
-    view.mouse = v;
-    const h = world.started ? hotspotAt(world, v.x, v.y) : null;
-    view.hover = h;
-    const ir = inventoryRect();
-    let hoverItem = null;
-    if (inside(ir, v.x, v.y)) {
-      slotRects().forEach((r, i) => {
-        if (inside(r, v.x, v.y) && world.inventory[i]) hoverItem = world.inventory[i];
-      });
-    }
-    view.hoverItem = hoverItem;
-    canvas.style.cursor = h || hoverItem ? 'pointer' : 'default';
-  };
-
-  canvas.addEventListener('pointermove', updateHover);
+export function attachInput(canvas, world, audio) {
   canvas.addEventListener('pointerdown', (event) => {
-    audio.unlock();
-    const v = pos(event);
-    if (!world.started) {
-      startGame(world);
-      return;
-    }
-    // win panel: click anywhere restarts
-    if (world.flags.won && !world.dialogueShown && world.dialogue.length === 0) {
-      restart(world);
-      return;
-    }
-    // inventory strip: select / deselect an item (works even mid-dialogue)
-    const ir = inventoryRect();
-    if (inside(ir, v.x, v.y)) {
-      let clicked = null;
-      slotRects().forEach((r, i) => {
-        if (inside(r, v.x, v.y) && world.inventory[i]) clicked = world.inventory[i];
-      });
-      if (clicked) world.selected = world.selected === clicked ? null : clicked;
-      return;
-    }
-    // dialogue showing: advance it; otherwise walk / use
-    if (world.dialogueShown || world.dialogue.length > 0) {
-      advanceDialogue(world);
-      return;
-    }
-    clickAt(world, v.x, v.y);
+    if (event.button !== 0) return; // primary button only; right-clicks pass through
+    const p = toVirtual(canvas, event.clientX, event.clientY);
+    handleClick(world, audio, p.x, p.y);
   });
 
   window.addEventListener('keydown', (event) => {
     if (event.repeat) return;
-    const k = event.key.toLowerCase();
-    if (k === 'm') {
-      audio.toggleMute();
+    const k = event.key;
+    if (world.screen === 'title') {
+      if (k === ' ' || k === 'Enter') startGame(world);
       return;
     }
-    if (k === 'r' && world.flags.won) {
-      restart(world);
-      return;
-    }
-    if (!world.started) {
-      if (k === 'enter' || k === ' ') startGame(world);
-      return;
-    }
-    if (k === ' ' || k === 'enter') {
-      if (world.dialogueShown || world.dialogue.length > 0) advanceDialogue(world);
-      event.preventDefault();
-      return;
-    }
-    if (k === 'escape') {
-      world.selected = null;
-      return;
-    }
-    const n = Number(k);
-    if (n >= 1 && n <= 4 && world.inventory[n - 1]) {
-      const id = world.inventory[n - 1];
-      world.selected = world.selected === id ? null : id;
+    if (k >= '1' && k <= '4') {
+      clickPackSlot(world, Number(k) - 1);
+    } else if (k === 'Escape') {
+      world.held = null;
+    } else if (k === ' ' || k === 'Enter') {
+      advanceDialogue(world);
+    } else if (k === 'm' || k === 'M') {
+      world.muted = !world.muted;
+    } else if ((k === 'r' || k === 'R') && world.won) {
+      startGame(world);
     }
   });
+}
 
-  return { updateHover };
+export function handleClick(world, audio, x, y) {
+  if (world.screen === 'title') {
+    startGame(world);
+    return;
+  }
+  // Pack bar first: it overlaps nothing else.
+  if (y >= PACK.y && y < PACK.y + PACK.h) {
+    const slot = packSlotAt(world, x, y);
+    if (slot >= 0) {
+      clickPackSlot(world, slot);
+      return;
+    }
+  }
+  // Dialogue box: advance the line, don't walk anywhere.
+  if (world.dialogue && y >= DIALOGUE.y && y < DIALOGUE.y + DIALOGUE.h) {
+    advanceDialogue(world);
+    return;
+  }
+  const id = hotspotAt(world, x, y);
+  if (id) clickHotspot(world, id);
 }

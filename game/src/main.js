@@ -1,85 +1,51 @@
-// The Last Lighthouse — boot + game loop.
-// ?shot=play|cottage|lamp|win stages a fixed frame for screenshots
-// (time frozen, dialogue fully typed). ?seed=N sets the ambient seed.
-import { createWorld, step } from './world.js';
-import { render } from './render.js';
-import { createInput } from './input.js';
-import { createAudio } from './audio.js';
-import { stageShot } from './shots.js';
+// The Last Lighthouse — boot + game loop. Builds the world from the URL
+// (?seed=N, ?shot=play|cottage|lamp|win), wires input and sound, then
+// runs a clamped-dt loop: update the world, play any sound it queued,
+// paint the frame.
 
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
+import { VIEW_H, VIEW_W } from './config.js';
+import { createWorld, snapshot, update } from './world.js';
+import { render } from './render.js';
+import { attachInput, handleClick } from './input.js';
+import { createAudio, playSound } from './audio.js';
+import { applyShot } from './shots.js';
 
 const params = new URLSearchParams(window.location.search);
-const seed = Number(params.get('seed') || '7');
-const shotName = params.get('shot');
+const seed = Number(params.get('seed') ?? 7) || 7;
 
+const canvas = document.getElementById('game');
+canvas.width = VIEW_W;
+canvas.height = VIEW_H;
+
+const ctx = canvas.getContext('2d');
 const world = createWorld(seed);
 const audio = createAudio();
-const view = { canvasW: 0, canvasH: 0, hover: null, hoverItem: null, mouse: null, fit: { scale: 1, ox: 0, oy: 0 } };
 
-// Debug hook (harmless in play): lets automated checks read the live state.
-window.__game = { world, view };
+const shot = params.get('shot');
+if (shot) applyShot(world, shot);
 
-if (shotName) {
-  stageShot(shotName, world);
-}
+attachInput(canvas, world, audio);
 
-function resize() {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  canvas.style.width = `${w}px`;
-  canvas.style.height = `${h}px`;
-  view.canvasW = canvas.width;
-  view.canvasH = canvas.height;
-}
-
-window.addEventListener('resize', resize);
-resize();
-
-createInput(canvas, world, view, audio);
-
-const SOUNDS = {
-  click: () => audio.click(),
-  talk: () => audio.talk(),
-  step: () => audio.step(),
-  pickup: () => audio.pickup(),
-  unlock: () => audio.unlock(),
-  use: () => audio.use(),
-  wrong: () => audio.wrong(),
-  ignite: () => audio.ignite(),
-  win: () => audio.fanfare(),
+// Debug hook for the automated browser test: read-only state + the
+// same click path a real pointer takes.
+window.__game = {
+  world,
+  snapshot: () => snapshot(world),
+  clickAt: (x, y) => handleClick(world, audio, x, y),
 };
 
-function drainEvents() {
-  if (world.events.length === 0) return;
-  const events = world.events.splice(0);
-  for (const name of events) {
-    const fn = SOUNDS[name];
-    if (fn) fn();
-  }
-}
-
 let last = performance.now();
-let acc = 0;
-const STEP = 1 / 60;
-
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const dt = world.frozen ? 0 : Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (!shotName) {
-    acc += dt;
-    while (acc >= STEP) {
-      step(world, STEP);
-      acc -= STEP;
-    }
-    drainEvents();
+  update(world, dt);
+  if (world.sound) {
+    const name = world.sound;
+    world.sound = null;
+    audio.muted = world.muted;
+    playSound(audio, name);
   }
-  view.fit = render(ctx, world, view);
+  render(ctx, world);
   requestAnimationFrame(frame);
 }
-
 requestAnimationFrame(frame);

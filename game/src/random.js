@@ -1,9 +1,11 @@
-// Seeded RNG (mulberry32) — every random-looking thing in the game
-// (waves, gull drift, fire flicker) draws from one seeded stream, so a
-// fixed seed always renders the same frame.
-export function mulberry32(seed) {
+// Seeded randomness for The Last Lighthouse. The gulls, the boat, the
+// flame and the stars all move from one seed, so `?seed=N` always paints
+// the same night. Plain mulberry32 — small, fast, deterministic.
+
+export function makeRng(seed) {
   let a = seed >>> 0;
   return function next() {
+    a |= 0;
     a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -11,12 +13,19 @@ export function mulberry32(seed) {
   };
 }
 
-/** A tiny deterministic hash of a string, for seeding per-shot streams. */
-export function hashSeed(str) {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i += 1) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
+// A fixed-length stream of numbers in [0, 1) from a seed. Render code asks
+// for a stream per frame instead of keeping a running generator, so the
+// picture depends only on (seed, time) and never on frame history.
+export function rngStream(seed, count) {
+  const next = makeRng(seed);
+  const out = new Array(count);
+  for (let i = 0; i < count; i++) out[i] = next();
+  return out;
+}
+
+// Deterministic wobble for ambient motion: same seed + same time = same
+// offset, so screenshots freeze identically every run.
+export function wobble(seed, time, speed, amount) {
+  const phase = makeRng(seed * 7919 + 13)() * Math.PI * 2;
+  return Math.sin(time * speed + phase) * amount;
 }
